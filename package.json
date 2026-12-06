@@ -1,0 +1,56 @@
+{
+  "name": "dsh-lx04",
+  "version": "0.1.0-prototype",
+  "description": "Pure DeepSeek Harness (DSH) companion plugin for 老爱桌面 / LX04 speaker — speaker system prompt, :8876 proactive-speak tools, and orb helpers. Not a DSH Tavern plugin. Scaffold / prototype; not claimed as fully verified inside a live DSH profile.",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "cordis.patch.yml",
+    "lib",
+    "prompts",
+    "skills",
+    "config",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "lx04",
+    "laoai",
+    "speaker",
+    "onebot"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-tools": ">=0.1.0 <0.3.0"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gundamff/lx04-dsh-plugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gundamff/lx04-dsh-plugin/issues"
+  },
+  "homepage": "https://github.com/gundamff/lx04-dsh-plugin#readme"
+}

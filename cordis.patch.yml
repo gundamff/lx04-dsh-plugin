@@ -1,0 +1,13 @@
+# Pure DSH bundle patch for dsh-lx04 (老爱桌面 / LX04 companion).
+# Declared by package.json dsh.bundle.patch. Top-level YAML array.
+#
+# Config defaults live on the top-level same-id row (not inside insert),
+# so the DSH settings UI can address and rewrite them.
+- insert:
+    - id: dsh-lx04
+      name: 'dsh-lx04'
+- id: dsh-lx04
+  config:
+    speakerApkBaseUrl: 'http://127.0.0.1:8876'
+    enableSpeakerSystemPrompt: true
+    ttsChunkChars: 80

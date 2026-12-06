@@ -1,0 +1,6 @@
+{
+  "speakerApkBaseUrl": "http://127.0.0.1:8876",
+  "enableSpeakerSystemPrompt": true,
+  "ttsChunkChars": 80,
+  "note": "Reference only. Live values come from the DSH profile cordis patch / settings UI for entry id dsh-lx04. Never put API keys or tokens here."
+}
