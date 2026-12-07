@@ -5,8 +5,11 @@ build/
 out/
 coverage/
 *.tgz
+__pycache__/
+*.py[cod]
 
 # Local secrets & machine-specific configs (never commit)
+*.local.*
 config/*.local.json
 config/*.local.toml
 config/secrets.*
@@ -14,6 +17,12 @@ config/secrets.*
 .env
 .env.*
 !.env.example
+
+# Local runtime & bridge scratch outputs
+runtime/*
+!runtime/.gitkeep
+_runtime-bridge/
+replies/
 
 # Logs / caches / binaries
 logs/
@@ -33,3 +42,7 @@ logs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Accidental nested sibling checkout (never publish)
+lx04-grokbot-plugin/
+
