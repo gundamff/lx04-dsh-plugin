@@ -1,11 +1,76 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { register } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+function resolvePackageEntry(pkgDir) {
+  if (!pkgDir || !fs.existsSync(path.join(pkgDir, 'package.json'))) return null
+  const realDir = fs.realpathSync(pkgDir)
+  const pkg = JSON.parse(fs.readFileSync(path.join(realDir, 'package.json'), 'utf8'))
+  const dot = typeof pkg.exports === 'string' ? pkg.exports : pkg.exports?.['.']
+  const rel = typeof dot === 'string'
+    ? dot
+    : (dot?.import || dot?.default || pkg.module || pkg.main || 'index.js')
+  const entry = typeof rel === 'string' ? rel : (rel?.default || rel?.import)
+  if (!entry) return null
+  const fullPath = path.resolve(realDir, entry)
+  return fs.existsSync(fullPath) ? { dir: realDir, url: pathToFileURL(fullPath).href } : null
+}
+
+function findRealDshPeers() {
+  const dshProfileModules = path.join(os.homedir(), '.dsh', 'profiles', 'node_modules', '@deepseek-ai')
+  const dshToolsCandidates = [
+    process.env.DSH_TOOLS_DIR,
+    path.join(REPO_ROOT, 'node_modules', '@deepseek-ai', 'dsh-tools'),
+    path.join(dshProfileModules, 'dsh-tools'),
+  ]
+  let dshTools = null
+  for (const candidate of dshToolsCandidates) {
+    dshTools = resolvePackageEntry(candidate)
+    if (dshTools) break
+  }
+  if (!dshTools) return null
+
+  const schemasteryCandidates = [
+    path.join(dshTools.dir, '..', 'schemastery'),
+    path.join(REPO_ROOT, 'node_modules', '@deepseek-ai', 'schemastery'),
+    path.join(dshProfileModules, 'schemastery'),
+  ]
+  let schemastery = null
+  for (const candidate of schemasteryCandidates) {
+    schemastery = resolvePackageEntry(candidate)
+    if (schemastery) break
+  }
+  if (!schemastery) return null
+
+  return {
+    '@deepseek-ai/dsh-tools': dshTools.url,
+    '@deepseek-ai/schemastery': schemastery.url,
+  }
+}
+
+const realPeers = findRealDshPeers()
 
 const loaderSource = `
+let realPeers = null
+
+export function initialize(data) {
+  realPeers = data?.realPeers || null
+}
+
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === '@deepseek-ai/schemastery' || specifier === '@deepseek-ai/dsh-tools') {
-    return { url: 'mock:' + specifier, shortCircuit: true }
+    if (context.parentURL?.includes('?mock=1')) {
+      return { url: 'mock:' + specifier, shortCircuit: true }
+    }
+    if (context.parentURL?.includes('?real=1') && realPeers?.[specifier]) {
+      return { url: realPeers[specifier], shortCircuit: true }
+    }
   }
   return nextResolve(specifier, context)
 }
@@ -50,9 +115,11 @@ export async function load(url, context, nextLoad) {
 }
 `
 
-register(`data:text/javascript;base64,${Buffer.from(loaderSource).toString('base64')}`)
+register(`data:text/javascript;base64,${Buffer.from(loaderSource).toString('base64')}`, {
+  data: { realPeers },
+})
 
-const { apply } = await import('../index.mjs')
+const { apply } = await import('../index.mjs?mock=1')
 
 const VALID_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object', 'json'])
 
@@ -201,6 +268,78 @@ test('all five tools return Promises matching output.schema and render ContentBl
     const offlineBlocks = statusTool.output.render({}, offlineValue)
     assert.equal(offlineBlocks[0].type, 'text')
     assert.deepEqual(JSON.parse(offlineBlocks[0].text), offlineValue)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('real @deepseek-ai/dsh-tools defineTool accepts all five tools and validates outputs', async (t) => {
+  if (!realPeers) {
+    t.skip('local @deepseek-ai/dsh-tools peer package not installed')
+    return
+  }
+
+  const dshTools = await import(realPeers['@deepseek-ai/dsh-tools'])
+  const plugin = await import('../index.mjs?real=1')
+
+  const registered = new Map()
+  const sections = []
+  const ctx = {
+    systemPrompt: { section(def) { sections.push(def) } },
+    tools: { register(def) { registered.set(def.name, def) } },
+  }
+
+  const config = plugin.Config({})
+  plugin.apply(ctx, config)
+
+  const expectedNames = ['lx04_status', 'lx04_speak', 'lx04_show_orb', 'lx04_stop', 'lx04_chunk']
+  assert.deepEqual([...registered.keys()], expectedNames)
+  assert.equal(sections.length, 1)
+
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, endpoint: new URL(url).pathname }),
+    })
+
+    const cases = [
+      ['lx04_status', {}],
+      ['lx04_speak', { text: '你好，测试语音。', subtitle: '测试' }],
+      ['lx04_show_orb', { state: 'thinking', subtitle: '思考中' }],
+      ['lx04_stop', {}],
+      ['lx04_chunk', { text: '太好了！第一句。第二句。' }],
+    ]
+
+    for (const [name, args] of cases) {
+      const tool = registered.get(name)
+      assert.equal(typeof tool.output?.render, 'function', `${name} missing compiled output.render`)
+      if (typeof dshTools.assertSupportedJsonSchema === 'function') {
+        dshTools.assertSupportedJsonSchema(tool.output.schema)
+      }
+      const value = await tool.execute(args, {})
+      if (typeof dshTools.validateJsonSchemaValue === 'function') {
+        assert.deepEqual(dshTools.validateJsonSchemaValue(tool.output.schema, value, 'value'), [])
+      }
+      const blocks = tool.output.render(args, value)
+      assert.ok(Array.isArray(blocks) && blocks.length > 0)
+      assert.equal(blocks[0].type, 'text')
+      assert.deepEqual(JSON.parse(blocks[0].text), value)
+    }
+
+    globalThis.fetch = async () => {
+      throw new Error('connect ECONNREFUSED')
+    }
+    const statusTool = registered.get('lx04_status')
+    const offlineValue = await statusTool.execute({}, {})
+    if (typeof dshTools.validateJsonSchemaValue === 'function') {
+      assert.deepEqual(dshTools.validateJsonSchemaValue(statusTool.output.schema, offlineValue, 'value'), [])
+    }
+
+    if (typeof dshTools.ToolArgsError === 'function') {
+      await assert.rejects(() => registered.get('lx04_speak').execute({}, {}), dshTools.ToolArgsError)
+    }
   } finally {
     globalThis.fetch = originalFetch
   }
