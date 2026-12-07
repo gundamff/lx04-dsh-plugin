@@ -32,6 +32,8 @@ function clientFrom(config) {
   return new SpeakerApkClient(config.speakerApkBaseUrl, { source: 'dsh-lx04' })
 }
 
+const renderJson = (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
+
 export function apply(ctx, config) {
   if (config.enableSpeakerSystemPrompt) {
     const text = loadSpeakerSystemPrompt({ includeProactiveSkill: false })
@@ -49,6 +51,21 @@ export function apply(ctx, config) {
     name: 'lx04_status',
     description: 'Probe 老爱桌面 Speaker APK :8876/v1/health and list built-in LX04 skills/prompt status.',
     parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          speakerApkBaseUrl: { type: 'string', required: true },
+          enableSpeakerSystemPrompt: { type: 'boolean', required: true },
+          systemPromptChars: { type: 'number', required: true },
+          skills: { type: 'array', items: { type: 'string' }, required: true },
+          health: { type: 'json', required: true },
+          error: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
+        },
+      },
+      render: renderJson,
+    },
     async execute() {
       const client = clientFrom(config)
       let health
@@ -78,6 +95,17 @@ export function apply(ctx, config) {
       subtitle: { type: 'string', description: 'Optional on-screen subtitle.' },
       state: { type: 'string', description: 'Optional orb state: idle|listening|thinking|speaking|error.' },
     },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          result: { type: 'json', required: true },
+        },
+      },
+      render: renderJson,
+    },
     async execute(args) {
       const text = String(args?.text || '').trim()
       if (!text) throw new Error('text is required')
@@ -99,6 +127,17 @@ export function apply(ctx, config) {
       state: { type: 'string', description: 'Orb state: idle|listening|thinking|speaking|error. Default thinking.' },
       subtitle: { type: 'string', description: 'Optional subtitle under the orb.' },
     },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          result: { type: 'json', required: true },
+        },
+      },
+      render: renderJson,
+    },
     async execute(args) {
       const client = clientFrom(config)
       const result = await client.showOrb({
@@ -114,6 +153,17 @@ export function apply(ctx, config) {
     name: 'lx04_stop',
     description: 'Stop the current speaker proactive playback and release keep_orb via POST /v1/stop.',
     parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          result: { type: 'json', required: true },
+        },
+      },
+      render: renderJson,
+    },
     async execute() {
       const client = clientFrom(config)
       const result = await client.stop()
@@ -127,7 +177,19 @@ export function apply(ctx, config) {
     parameters: {
       text: { type: 'string', required: true, description: 'Reply text to preview.' },
     },
-    execute(args) {
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          emotion: { type: 'string', required: true },
+          orbState: { type: 'string', required: true },
+          chunks: { type: 'array', items: { type: 'string' }, required: true },
+        },
+      },
+      render: renderJson,
+    },
+    async execute(args) {
       const text = String(args?.text || '')
       return {
         emotion: emotionHintFromText(text),
